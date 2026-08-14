@@ -1385,18 +1385,17 @@ class SinglePositionMultiTokenCandidateGenerator(AssistedCandidateGenerator):
                     use_cache=False,
                 )
 
-            last_token_id = outputs.logits.argmax(dim=-1)
-            last_hidden_state = outputs.last_hidden_state
+            logits = outputs.logits.to(input_ids.device)
+            last_token_id = logits.argmax(dim=-1)
+            last_hidden_state = outputs.last_hidden_state.to(input_ids.device)
 
             # For stopped sequences, replace drafted tokens with pad and logits with zeros.
             if sequence_stopped.any():
                 stopped = sequence_stopped.unsqueeze(1)  # (batch, 1) for broadcasting
                 last_token_id = torch.where(stopped, self.generation_config.pad_token_id, last_token_id)
-                drafted_logits.append(
-                    torch.where(stopped.unsqueeze(-1), torch.zeros_like(outputs.logits), outputs.logits)
-                )
+                drafted_logits.append(torch.where(stopped.unsqueeze(-1), torch.zeros_like(logits), logits))
             else:
-                drafted_logits.append(outputs.logits)
+                drafted_logits.append(logits)
 
             drafted_tokens.append(last_token_id)
 
@@ -1668,7 +1667,7 @@ class DFlashTokenCandidateGenerator(CandidateGenerator):
         # Once we arrive here the first time, it's no longer the case
         self.is_main_model_prefill = False
 
-        candidate_logits = self.main_model_output_embeddings(outputs.last_hidden_state)[:, 1:]
+        candidate_logits = self.main_model_output_embeddings(outputs.last_hidden_state)[:, 1:].to(input_ids.device)
 
         # Potentially allow some logits manipulation and sampling - in this case we need to loop over new tokens to correctly apply processors
         if self.logits_processor is not None:
