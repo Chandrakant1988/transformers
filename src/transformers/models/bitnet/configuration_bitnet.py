@@ -23,6 +23,17 @@ from ...utils import auto_docstring
 @strict
 class BitNetConfig(PreTrainedConfig):
     r"""
+    use_sub_norms (`bool`, *optional*, defaults to `True`):
+        Whether to use per-projection sub-layer RMSNorm modules
+        (`attn_sub_norm` / `ffn_sub_norm`). Set to `False` for
+        weight-quant-only BitLinear checkpoints, whose forward skips the
+        sub-layer normalisations entirely (they are replaced by `nn.Identity`
+        modules without parameters, so no `*_sub_norm.*` weights appear in the
+        state dict — an RMSNorm initialised to ones would still normalise).
+        Loading a checkpoint that *does* contain sub-norm weights with
+        `use_sub_norms=False` simply leaves them unused; transformers reports
+        them as unused weights at load time.
+
     ```python
     >>> from transformers import BitNetModel, BitNetConfig
 
@@ -59,6 +70,7 @@ class BitNetConfig(PreTrainedConfig):
     attention_bias: bool = False
     attention_dropout: float | int | None = 0.0
     rope_parameters: RopeParameters | dict | None = None
+    use_sub_norms: bool = True
 
     def __post_init__(self, **kwargs):
         # for backward compatibility

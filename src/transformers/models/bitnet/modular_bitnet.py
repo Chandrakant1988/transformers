@@ -15,6 +15,7 @@
 from collections.abc import Callable
 
 import torch
+from torch import nn
 
 from ...cache_utils import Cache
 from ...modeling_flash_attention_utils import FlashAttentionKwargs
@@ -42,20 +43,32 @@ class BitNetRMSNorm(LlamaRMSNorm):
     pass
 
 
+def _make_sub_norm(config: BitNetConfig, hidden_size: int):
+    """
+    Build a per-projection sub-layer RMSNorm, or `nn.Identity` when `use_sub_norms=False`.
+
+    `use_sub_norms=False` describes checkpoints trained through a weight-quant-only BitLinear, where the
+    sub-layer normalisations are absent rather than set to a neutral value. They cannot be neutralised by
+    initialising the weight to one, because RMSNorm still normalises; the normalisation has to be removed
+    from the forward entirely. `nn.Identity` does exactly that while keeping the module graph uniform and
+    the state dict identical (it has no parameters, so no `*_sub_norm.*` keys appear either way).
+    """
+    return BitNetRMSNorm(hidden_size, eps=config.rms_norm_eps) if config.use_sub_norms else nn.Identity()
+
+
 class BitNetMLP(GemmaMLP):
     def __init__(self, config: BitNetConfig):
         super().__init__(config)
-        self.ffn_sub_norm = BitNetRMSNorm(config.intermediate_size, eps=config.rms_norm_eps)
+        self.ffn_sub_norm = _make_sub_norm(config, config.intermediate_size)
 
-    def forward(self, x):
-        down_proj = self.down_proj(self.ffn_sub_norm(self.act_fn(self.gate_proj(x)) * self.up_proj(x)))
-        return down_proj
+    def forward(self, x) -> torch.Tensor:
+        return self.down_proj(self.ffn_sub_norm(self.act_fn(self.gate_proj(x)) * self.up_proj(x)))
 
 
 class BitNetAttention(LlamaAttention):
     def __init__(self, config: BitNetConfig, layer_idx: int):
         super().__init__(config, layer_idx)
-        self.attn_sub_norm = BitNetRMSNorm(config.hidden_size, eps=config.rms_norm_eps)
+        self.attn_sub_norm = _make_sub_norm(config, config.hidden_size)
 
     def forward(
         self,
